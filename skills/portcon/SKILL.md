@@ -1,180 +1,146 @@
 ---
 name: portcon
-description: "Use when /portcon, 'port this conversation', 'save this conversation', or exporting a thread into a durable Capability Ledger under v10 slim spec."
-version: 10.1.1
+description: "Use when /portcon, 'export this conversation', 'port this thread' — writes one detailed Markdown record of a conversation with every source it touched embedded."
+version: 11.0.0
 metadata:
-  tags: [conversation, export, ledger, capability, portcon, reconstruction]
+  tags: [conversation, export, ledger, portcon]
 ---
 
 # /portcon
 
-> Ports a conversation into a durable Capability Ledger — conversation entity, every material source, five altitudes, two strata, measured fidelity, reference closure.
+> Exports one conversation as a detailed Markdown record: what was asked, what was done, what was said, and the actual content of every source it touched — so a reader never has to reopen those sources.
 
-| | |
-|---|---|
-| **Invoke** | `/portcon` — with nothing (reconstructs the current thread), a path, session, date, or title, `tier: full \| standard \| lite`, or `resume: <path>` |
-| **Type** | Portable skill — repo home `skills/portcon/`; harness installs are copies of it |
-| **Source** | `skills/portcon/SKILL.md` in the Operating-Skills repo |
-| **Trigger phrases** | `/portcon`, "portcon", "capability ledger", "port this conversation", "reconstruct this conversation", "conversation reconstruction", "ledger this thread", or asking to save, port, or export the conversation into a durable capability ledger without reopening originals later |
-| **Supporting files** | `spec.yaml` (~27 KB — the v10 slim spec this SKILL.md executes, and per its own `self_contained` claim the whole system) and `portcon.py` (find / score / debug / selftest, standard library only). |
+Two files. `SKILL.md` is the instruction. `eval.py` is the check that the record is real.
 
-## What it does
+## The job
 
-PORTCON reconstructs a conversation as a connected knowledge system, so that the conversation and every material source remain independently understandable, deeply contextualized, and composable — without reopening the originals when those materials were accessible to the runtime.
+Produce **one** Markdown file that a reader who was not present can follow end to end:
 
-Its most important structural fact is that it is not the authority on its own behavior. The SKILL.md describes itself as a shortcut into the canonical v10 slim spec: the YAML is the authority, and the SKILL.md is the invocation and runtime wiring only. It is a spec executor, not a free-form summarizer.
+1. every user instruction, verbatim and in order;
+2. what was done in response — the decisions, the rejects, the artefacts, with the numbers and paths that actually arose;
+3. every accessible source the conversation touched, **embedded** (its content in the file), or listed as a gap with the reason;
+4. what is missing, named rather than smoothed over.
 
-The core thesis has five parts. **Skeleton plus soul** — facts alone, an accurate logline without lived depth, is failed memory. **Embed, don't reference** — payloads live inside the ledger, verbatim for prompts, commands, errors, numbers, names, tables, and code, and faithful-dense for long prose. **Measured, not asserted** — claim-tuple recall is a number, while depth is qualitative (PASSES RE-TELL or COLLAPSES TO SYNOPSIS) and a depth percentage is never faked. **Two strata always** — Reasoning (L0–L4) plus an Evidence Appendix; reasoning-only is a failure. **One rule list** — the YAML `rules` section is the only constraint list, and no parallel gates are invented in the SKILL.md.
+It is not a summary. A summary drops the detail that makes the record usable, and it cannot be checked.
 
-The non-negotiable result: a future reader must understand the conversation, its decisions, its artifacts, and the meaning of every accessible referenced source without reopening the originals. Where a source was inaccessible, truncated, unreadable, or beyond capacity, the limitation is stated precisely and full reconstruction is never implied.
+## What it must survive
 
-## When to use it
+These are the failure modes this skill exists to prevent. The eval tests them.
 
-Use it at the end of a substantial conversation whose reasoning, decisions, and sources you want to keep. Use it when the conversation touched files, documents, or URLs whose content matters and that you do not want to reopen later. Use it when you need a durable, auditable record rather than a summary.
+| failure | what it looks like | what stops it |
+|---|---|---|
+| Lossy record | the reader cannot tell what was asked | user turns verbatim, in order, all of them |
+| Reference instead of content | "see the spec at `spec.yaml`" | every accessible source is embedded, not pointed at |
+| Silent gap | a source that could not be read simply vanishes | a gap row per source: what, why, what would settle it |
+| Invented fidelity | a confident account of a file nobody opened | label every claim `[read]`, `[inferred]`, `[unavailable]` |
+| Prose paraphrase of numbers | "roughly 34 KB" for a known 10,764 | numbers carried as numbers, in the same sentence as their label |
+| Unverified write | "saved to X" with no file at X | re-read the file, report its true path and byte size |
 
-## When NOT to use it
+## Inputs
 
-Do not use it on a genuinely thin conversation — rule R7 covers this, and the correct output is a Provenance Header, Framing, and a one-line explanation, then stop. History is never manufactured. Do not use it for meeting preparation; that is `/meetingprep`. Do not use it expecting a readable narrative summary; it produces a spec-conformant ledger.
+- nothing → the current conversation
+- a phrase, session id, date or title → that conversation
+- `sources: <paths|urls>` → embed these even if the thread only named them
 
-## Inputs it expects
+If the runtime has a session store, read it. If it does not, work from the live context and say so in the header.
 
-Nothing is required. The user may pass:
+## Procedure
 
-- nothing → reconstruct this conversation, the current thread
-- a path, session, date, or title → reconstruct that target
-- `tier: full | standard | lite` → honored if given; otherwise the tier is chosen per the YAML `tiers` section and declared in the Provenance Header
-- `resume: <path>` → append-only, per rule R4 and `naming_and_honesty.resume`
+**1. Fix the boundary.** Record the start and end timestamps and the turn count before writing anything. A record that does not say what it covers cannot be checked.
 
-`$ARGUMENTS` or the remaining instruction is the scope override.
+**2. Recover the turns.** Take user and assistant text from the store, not from memory. Keep user turns byte-for-byte: typos are evidence of what he actually typed. Assistant turns are trimmed only where a tool dump would swamp the record, and the trim is disclosed.
 
-## How it works
+**3. Build the source census before writing prose.** Walk the thread for every path, URL, file name and artefact it touched. Each row gets one disposition:
 
-**Load the canonical source first, always.** The spec lives at `spec.yaml` relative to the skill directory, and that bundled copy is canonical whenever no apex copy is present — which is the normal case on every machine where this repo is the home. If an owner-supplied apex copy is also reachable (legacy path: a `Capability Ledger Spec — Conversation Reconstruction v10 (slim).yaml` under an `AI_Architecture_OS\0.00 Apex Importance` folder), read it and let it win where the two diverge; when it is absent, say so once in the Provenance Header as `not_accessible_to_this_model` and proceed on the bundled copy, which is not a degraded state. The rule is explicit: read the full spec before building. Apply `core_thesis`, `ledger_model`, `rules` (R1–R21, 21 items), `build_protocol`, `output_schema`, `mechanical_gates` (M1–M7), `review_prompts`, `uncertainty_labels`, `graceful_degradation`, `tiers`, and `naming_and_honesty` exactly as written. Do not invent a parallel rule list.
+    embedded      its content is in the export
+    read-only     opened, too large to embed — state size, and what was taken
+    gap           not accessible — name it and say why
+    named-only    mentioned but never opened, and marked as such
 
-**Build protocol — execute in order**, following YAML `build_protocol.steps` exactly:
+A source is never dropped. A source is never "covered" by pointing at it.
 
-1. **`1_reference_census`** — build a Reference Manifest for every attachment, path, URL, and transitive reference inside opened sources. Unresolved entries become pending; they are never omitted.
-2. **`2_recursive_source_graph`** — open real content and follow references to closure or a documented stop. A cycle guard is required. Per-filetype rules come from the YAML.
-3. **`3_fidelity_extraction`** — build the experiential attribute graph and pull high-value payloads into Stratum B. Deduplicate by stating each fact once at full depth and recording corroborating sources.
-4. **`4_disposition`** — every manifest row ends in exactly one of `extracted_full`, `extracted_essence`, `out_of_scope_by_definition`, or `unresolved`.
-5. **`5_mini_reconstruction`** — a full L0–L4 two-strata block per substantial source, tier-aware.
-6. **`6_compose`** — compose from linked entities; every conclusion traces to source evidence.
+**4. Open the sources.** Read the real files. `[read]` means the content is in the export. If a file is missing, that is a gap row, not a deletion from the census.
 
-**Mechanical gates.** Before declaring done, verify YAML `mechanical_gates` M1–M7. Any CRITICAL failure gets a targeted fix of that bit only — never a full silent regeneration.
+**5. Write the record** in the structure below. Reasoning is yours; text inside quotes and code blocks is not.
 
-**Standing review (R16).** No ledger is trusted until two independent reviewers have run: **Reviewer A**, the reconstruction auditor (`review_prompts.reviewer_a_reconstruction_auditor`), and **Reviewer B**, the metric skeptic (`review_prompts.reviewer_b_metric_skeptic`). Spawn both as isolated sub-agents when the runtime supports it, so there is no shared author framing. Pass them the ledger path and the source paths. They return evidence — quoted source-versus-ledger diffs — not vibes. Trust only when both PASS, or when every LOST or DEGRADED item is either added back or logged `out_of_scope_by_definition` with a reason, and Reviewer A's depth verdict is PASSES RE-TELL.
+**6. Run the eval.** `python eval.py <export.md> --turns <turns.json>` — see below. Fix the record, not the checker.
 
-If the runtime cannot spawn isolated reviewers, run the two review prompts yourself as separate sequential passes with no carry-over flattery, label the review **author-run (not independent)**, and do not claim R16 full trust.
+**7. Re-read the file you wrote** and report its true path and byte size. Never report a path you did not produce.
 
-**Uncertainty labels**, used everywhere, per the YAML: `not_captured`, `inferred`, `unverified`, `not_accessible_to_this_model`, `filename_not_visible`. Detail is never invented as fact (R1).
+## Output structure
 
-## Output
+Fixed headings, in this order. Nothing before the H1.
 
-A downloadable Markdown ledger, emitted in this assembly order per spec `output_schema.assembly_order`. **Fifteen items, but the numbered sections inside the document run 1–12** — the second column is the heading the document itself must carry. `portcon.py score` and every mechanical gate key on the literal heading `## 11. Evidence Stratum`, so write the heading, not the item position.
+    # YYMMDD — <what the conversation actually did>
+    ## Header            — span, turns, model, runtime, what was read, what was not
+    ## 1. What was asked  — every user turn, verbatim, numbered
+    ## 2. What was done   — the work, decisions, rejects, artefacts, in order, with numbers
+    ## 3. Sources         — the census table, then the embedded content per source
+    ## 4. Gaps            — one row per source not embedded: what, why, what would settle it
+    ## 5. Numbers         — the figures that matter, each with where it came from
+    ## 6. Eval            — the eval output, pasted, and its verdict
 
-| item | heading |
-|---|---|
-| 1 | `# {YYMMDD — specific capability title}` |
-| 2 | Provenance Header |
-| 3 | Framing |
-| 4 | `1.` Conversation Entity (CONV) |
-| 5 | `2.` Source Entity Registry (SRC-n) |
-| 6 | `3.` Recursive Reference Graph |
-| 7 | `4.` Conversation Five-Altitude Reconstruction (L0–L4) |
-| 8 | `5.` Source-Specific Blocks |
-| 9 | `6.` Cross-Source Synthesis |
-| 10 | `7.` Claim & Evidence Registers |
-| 11 | `8.` Fidelity & Depth Report |
-| 12 | `9.` Unresolved-Source Register |
-| 13 | `10.` Composability Result |
-| 14 | `11.` Evidence Stratum (audit) — the scorer splits here |
-| 15 | `12.` Final Capability & Next-State Summary |
+`YYMMDD` is the conversation's **start** date, never today's. A multi-day thread uses the earliest date.
 
-**Filename:** `YYMMDD — [specific capability title].md`. YYMMDD is the conversation **start** date — never the export, write, or today's date. An unknown date uses the `[date not captured]` token where the YAML requires it. A multi-day conversation uses the earliest date for the filename.
+## Rules
 
-**Durable output (R5 plus `naming_and_honesty`).** The save root is configuration, never a literal machine path baked into this file. Resolve it in this order: a root named in the invocation; else `PORTCON_LEDGER_ROOT`; else `./portcon-ledgers` under the working directory. Always write the ledger as `.md` under that root, creating it if missing. If the user names a mirror root (or `PORTCON_MIRROR_ROOT` is set), copy the ledger there byte-identically and hash both sides before saying so. Re-read the written file and report the true path and size. If the runtime cannot produce a durable file, say so plainly and provide the ledger inline with the intended filename stated. Never confirm a path or download that was not actually produced.
+- **Verbatim means verbatim.** Quoted user text is not cleaned, corrected or summarised. If he wrote "conversaion", the record says "conversaion".
+- **Embed, don't reference.** A path, filename or URL is provenance, never a substitute for the content. If it cannot be embedded, it is a gap.
+- **Every number carries its basis.** `170 rows` is fine; `about 170 rows` is not, unless the source itself said "about".
+- **No adjective fidelity.** "comprehensive", "complete", "full" describe nothing and are banned from the header and the eval section.
+- **Credentials are never embedded.** Password, token, key or login: name the message and say it was redacted. Do not write the value into the record to prove it is gone.
+- **A miss is a miss.** When a source cannot be read, the record says so in the gaps table. Nothing is inferred into a fact.
+- **The eval is not optional.** A record shipped without its eval output is unverified and must be called that.
 
-**Which file goes where — the boundary is one line.** The ledger root holds ledgers only. A mirror copy is deliberate and byte-identical, not a duplicate to clean up: when someone asks why a file "is not in the ledger root", hash both sides (`sha256sum`) before answering — identical hashes mean the port is correct. Ordinary work products from the same thread — a state-handoff MD, a sort-docs ledger in `.md`/`.xlsx`, a build script — are not portcon output and belong with the thread's other artefacts; say which class each file is rather than implying the port misfiled them. A resume/handoff note that ends up loose in the artefact root is filed beside its siblings, then recorded as an **amendment** section appended to the existing task ledger (file count and byte total recounted from disk, not arithmetic on the earlier figure) plus a journal row so undo still covers it. Never rewrite the earlier pass's totals to absorb a later move.
+## Eval
 
-**Delivery after build** — six items, in order:
+`eval.py` is the mechanical half of this skill: it checks what can be checked, and it is written to fail.
 
-1. Path and size of the ledger.
-2. Tier used and reconstruction status (full, or degraded with exact limitations).
-3. Claim-tuple recall number with the exact region it was computed on (section range, and what the region excludes), the method, and the verified-class score.
-4. Depth verdict sentence (PASSES RE-TELL or COLLAPSES TO SYNOPSIS) — one per substantial source when the ledger has more than one. A recording can pass re-tell while the analysis built on it collapses to synopsis; one global verdict hides exactly that split.
-5. Count of SRC entities, unresolved gaps, and CRITICAL gate status.
-6. Reviewer A and B outcome, or the author-run limitation.
+    python eval.py <export.md> --turns <turns.json>          # checks a record
+    python eval.py --selftest                                 # proves the checker itself
 
-The YAML is never narrated back to the user. The instruction is to ship the ledger.
+`turns.json` is the conversation dump — a list of `{role, ts, content}`. If the runtime has no store, produce it from the live context, or omit it and the turn checks report `skipped` rather than passing.
 
-## Worked examples
+What it checks:
 
-**1. Current thread, no arguments.**
-`/portcon` Expected result: the spec loads from the bundled YAML (or apex if it diverges); the current conversation is reconstructed; the tier is chosen per `tiers` and declared in the Provenance Header; a file lands under the resolved ledger root (`PORTCON_LEDGER_ROOT`, else `./portcon-ledgers`) named with the conversation's start date; and delivery reports path and size, tier, the recall number, the depth verdict, entity and gap counts, and the reviewer outcome.
+| id | check | pass rule |
+|---|---|---|
+| C1 | the file exists and is non-empty | > 2 KB |
+| C2 | the seven headings are present, in order | exact |
+| C3 | every user turn appears verbatim | 100% |
+| C4 | every assistant text turn is represented | at least 90%, misses listed |
+| C5 | figures from the user turns survive | at least 95%, misses listed |
+| C6 | every source the user named is embedded or in the gaps table | 100% |
+| C7 | no placeholders left in the record's prose | zero `[pending]`, `TODO:`, `{{...}}` |
+| C8 | every figure in the Numbers table traces to a source, or is tagged `[derived]` | 100% |
 
-**2. Explicit tier on a heavy thread.**
-`/portcon tier: full` on a conversation that opened several PDFs and a workbook. Expected result: a reference census covering every attachment, path, and URL including transitive references inside opened sources; a recursive source graph followed to closure or a documented stop with a cycle guard; a full L0–L4 two-strata mini-reconstruction per substantial source; and every manifest row dispositioned as `extracted_full`, `extracted_essence`, `out_of_scope_by_definition`, or `unresolved`.
+C1–C3 and C6–C8 are fatal: a record that fails one is not shipped, it is fixed. C4 and C5 print their misses and their rate; below the floor the record goes back to step 5.
 
-**3. Thin conversation.**
-`/portcon` on a three-message exchange. Expected result: per R7, a Provenance Header, Framing, and a one-line explanation, then a stop. No manufactured history.
+Three details that decide whether this eval is honest or theatre:
 
-## Notes and gotchas
+- **C8 exists because C5 cannot see an invented number.** C5 only proves the thread's own figures survived; a figure rotated to a value that appears nowhere in the sources passes C5 and fails C8.
+- **Fenced blocks are payload, not prose.** C7 reads the record with fenced blocks removed, and a fence opens on a run of three or more backticks that closes only on a run at least as long — otherwise an embedded file containing its own fences leaks into the checks. When you embed such a file, fence it with four backticks.
+- **Only the user's turns define sources.** A path inside an assistant reply or a tool dump is output, not a request; demanding it be embedded makes every record fail on noise.
 
-- **Run `python portcon.py score <ledger.md> <tuples.json>` instead of writing the matcher from scratch.** It splits Stratum A at any heading depth and refuses to score if the split fails, normalises digit-group separators, bounds integers against a following sentence period and dotted values on digits, matches labels case-insensitively, and prints the rotated-value decoy beside the recall so an entity-blind matcher cannot pass unnoticed.
-- **Enrol values the way the bundled scorer compares them: plain integers, and a label that is the row's own key.** `portcon.py score` strips digit-group commas from the scored text only, so a tuple carrying `5,631,982` never matches and a page of true facts reads as LOST; and an inventory label must be `<shelf> | <filename>`, because the bare filename is mentioned earlier in the prose and steals the matcher's first hit. Both are enrolment defects, not fidelity failures — fix the tuple, never the matcher.
-- **Prove the tool before trusting it.** `python portcon.py selftest` builds throwaway fixtures and asserts every behaviour — stub refusal, substring match, boundary cut, recall, miss classification, decoy, digit bounding. A scorer that cannot score a known ledger is a bug in the scorer, not a finding about the ledger.
-- **This Notes section is the trap register.** Everything below has already cost one port a rework cycle: the session-store decoy, the recall matcher, the gate scripts, the reviewer round. Extend it after every port — a trap not written here is paid for again.
-- **Locate the session store before reading a single turn; the obvious path is a decoy.** SQLite-backed runtimes commonly ship a 0-byte stub (often named `state.db`) while the live store sits somewhere else entirely. Opening the stub returns zero rows with no error, which reads as an empty conversation rather than a wrong path. Run `python portcon.py find --contains "<a phrase only this thread uses>"` (it takes `--db`, else `PORTCON_SESSION_DB`, else searches upward) rather than trusting `started_at` recency: background, delegated and sub-agent sessions start later than the thread being ported, so the newest row is usually not yours. One phrase can still match several threads, so confirm the hit by title and message count before dumping turns, and pass `--out` a native forward-slash path — a bash-expanded `$HOME` path can reach the script as `\c\Users\...`, write nothing, and the failure only shows on the next read. The script refuses a store under about a megabyte, matches the thread by message content, and dumps `role / ts / content / tool / api_len / active / compacted` to JSON with `--dedupe` collapsing the replayed user turns that follow a compaction. `--selftest` proves the discovery and the stub refusal on a throwaway database. Adapt its column map when the runtime's schema differs: the stub trap is the lesson, the schema is not.
-- **Two tuple shapes miss no matter how true the fact is, and both are enrolment defects.** A label that *contains* its own value (`43 memory entries` → `43`) can never match, because the scorer searches forward from the end of the label; key the tuple on the words in front of the number instead. And a table row whose label and value are separated by more than the scorer's 300-character window — a long path between them is enough — misses even though both are present, so put the number in the same cell as its key rather than in a later column. A third shape is a plain label steal: an ordinary parenthetical early in the file that happens to use the same words (`first user turn in the session store`) captures the first hit, and the row that matters never gets tested. When `python portcon.py debug` reports `label_absent` or `value_absent` on a label you can see on the page, fix the tuple's key or move the value beside it — never widen the matcher. It prints, per miss, the exact window the matcher examined (or `label_absent`), which separates the three repairs: value written before its label, the label living only in the evidence appendix, and an earlier mention stealing the first hit. Fix the sentence, never the matcher.
-- **A divergent sibling copy may exist** in another harness's skill directory (for example `~/.claude/skills/portcon/`) — a different lineage, not a copy: it may carry Markdown specs and a verbatim "Source Content Preservation Override" that embeds binary payloads as base64. Same trigger name, different rules. This repo's version, with the YAML spec, is the one to edit; never sync the two blindly, because that override and the embed-don't-reference law disagree about whether `extracted_essence` is ever acceptable for an accessible prose source.
-- **The YAML is the authority, not the SKILL.md.** This matters more here than in any sibling skill. The rules (R1–R21), gates (M1–M7), tiers, review prompts, uncertainty labels, and degradation behavior are all defined in the spec file, and the SKILL.md documents only its wiring. Anything in this reference that describes rule behavior is second-hand from the SKILL.md's summary — read the YAML for the actual constraints.
-- **A filename with `:` is an NTFS alternate data stream, not a file.** `261211 — Subject: detail.md` writes a 0-byte base file named up to the colon and puts the body in the ADS; the write reports success and the ledger is empty. Strip `< > : " / \ | ? *` from the filename, and assert the written file is non-zero before reporting a path or size.
-- **A debug pass must normalise exactly as the scorer does.** Printing the miss window without the scorer's digit-separator normalisation reports misses that never happened — on the 261211 run two true facts read as LOST until `debug` was given the same `norm`. A diagnosis that inspects a different string than the one scored is fiction.
-- **The date rule is a common failure.** YYMMDD is the conversation's start date. Not today. Not the export date. Take it from the first exchange in the session store, not from the session's `started_at` column. A session row created just before midnight, with its first message after midnight, starts on the later date. Note both timestamps in the Provenance Header.
-- **R16 review has a degraded mode that must be labeled.** If isolated sub-agents cannot be spawned, the two review prompts are run sequentially by the author, the review is labeled author-run and not independent, and R16 full trust is not claimed. Silently skipping this, or claiming trust from an author-run review, defeats the point.
-- **Depth is never a percentage.** Claim-tuple recall is a measured number; depth is a qualitative verdict. Faking a depth percentage violates the core thesis.
-- **No adjective fidelity.** Words like "comprehensive" and "complete" may not stand in for measured recall.
-- **Never confirm a path that was not produced.** The skill re-reads the written file and reports the true path and size for exactly this reason.
-- **Verify before trusting a "stale" completion notice.** When a background job reports a failure on a thread that already moved on, read the log's mtime and re-run the check once; assuming it is old is how a regression hides.
-- **Pre-compaction turns are secondhand.** Tag every fact that rests only on the handoff summary `[SUMMARY]`, list the lost raw text in the Unresolved-Source Register, and re-verify what can be re-read from disk (versions, sizes, smoke tests) at ledger time. Search the session store before embedding a summary sentence as the user's words. A miss is `not_captured`, not a paraphrase marked verbatim.
-- **Bind each count to one tree.** A verified delete on a synced root is not the live state at ledger time. Re-list the named paths. If a snapshot and the live tree disagree, state both counts. Do not pick one and call it the result.
-- **Build the fidelity numbers by script, then fix the ledger, not the metric.** Derive the denominator from the SOURCE files (every non-empty cell of each sheet, every non-heading paragraph and table row of a report), never from a tuple list written out of the ledger's own variables: that test is circular and a reviewer will reject it. Score a source cell as recovered only when its value sits after its own row label and before the next label of the same class (a bounded window on one line). Score whole paragraphs and rows only as full-string containment. A plain line-level rule ("label and value both somewhere on the line") is entity-blind. A line that lists every role's total, or a chart's aria-label carrying every series, matches any rotated value, and the decoy proves it. Skip label occurrences nested inside a longer label ("Managers" inside "Senior Managers"). Widen the window per class only where a long middle cell separates label and value. A bare-substring check on small integers matches anywhere. Add the missing items as Stratum B entries (embed small sheets and report tables verbatim as rows, so units and labels travel with the value). Declare what the denominator excludes (the per-learner corpus, unopened files, chat replies) with a reason, and report any first-pass number as withdrawn rather than deleting it.
-  - Once Stratum B embeds the source documents verbatim, whole-ledger recall is 1.000 by construction. Always report Stratum-A-only recall beside it (text before the Evidence Stratum heading), and score the verified class on Stratum A too. The whole-ledger figure proves the payloads travel with the ledger; only the Stratum A figure says anything about the reasoning. Cut that boundary on a line-anchored regex, not a bare string: the metric paragraph itself often quotes the heading, and a plain split then scores a fragment of the file and under-reports recall. Keep each label regex to the anchor words so it never consumes the value it is testing, and dedup the union so one fact is one tuple.
-  - **A denominator dominated by one inventory table makes Stratum A collapse by construction.** When 90% of the tuples are per-row counts that the tier deliberately places in the evidence appendix, Stratum-A recall lands near 0.03 no matter how good the reasoning is. Report the composition beside the number (how many tuples are inventory rows, how many are decision facts), score the reasoning's own claim set separately, and say in one sentence that the figure measures the tier split. A lone low number with no composition reads as a defective ledger, and a flattering number invented to avoid that reading is worse.
-  - **Do not type a recall figure before the scorer exists.** Write `[pending]` into the metric table, run the scorer, then patch the numbers in. A plausible typed figure (0.461 for a set that scores 0.031) survives into the delivered file, and the correction then has to be published as a withdrawn number — the honesty rule saves it, but the ledger shipped with a number the author could not produce.
-- **Make each mechanical gate a real check or say it is not.** Write gates as regex or string tests on the final text (a number beside the recall statement, banned phrases absent, a disposition token per manifest row) and state that they prove presence, not truth. A gate hard-coded to True is a false self-description.
-- **Write each gate against the file's current shape, not the shape it had when you authored it.** A row-count assertion (`len(registry_rows) == 24`) becomes a CRITICAL failure the moment a legitimately missing source is registered as row 25; assert `>=` and require exactly one disposition token per row instead. Put a registry-completeness test beside it — every file in the source folder is either registered or explicitly excluded — because a row-by-row check passes happily while a surviving file has no row at all.
-- **"It hung" and "it was killed" are claims about a log file, not about a memory.** Before writing either, read the log's last line and its mtime. A long job whose log ends with its own result JSON completed, and that line carries the real cost — elapsed seconds, output size, whether the artefact was usable. A job reported as hung when it actually finished inverts the reason a route was rejected, and a reviewer with the log in hand will quote the last line against you.
-- **Do the number-floor check on the right tokens.** Exclude heading numerals, include report tables, and report the three-or-more-digit subset separately, because a set of small integers is recovered by any stray occurrence.
-- **A reviewer finding is a claim to check, not a verdict.** Re-open the source at the cited spot before accepting it. Transcript lines can run to hundreds of characters, and a reviewer who reads only the start of a line will call a real quote false. Mark a refuted finding REJECTED in the closure table with the verbatim line as proof. A finding can also be right in its arithmetic and wrong in its target — a reviewer who scores the evidence appendix because the metric label said "Stratum A" computed correctly against the wrong region — so give that row its own disposition ("rejected as stated, corrected as ambiguity") and fix the label; a flat REJECT invites the next reviewer to raise it again.
-- **Handle reviewer findings with a closure table, not a rewrite.** Map every LOST, DEGRADED and false-sentence finding to added back, corrected or logged out_of_scope with a reason; keep the withdrawn sentences quoted in an append-only revision log at the end; state plainly that the revision has not been re-reviewed and R16 full trust is not claimed until it is. Offer one more isolated review pass instead of self-certifying.
-- **Pin conversation-summary claims to the final artefact.** Re-extract headings, nav text and counts from the shipped file at ledger time. A state described mid-conversation (a heading, a tag) goes stale after later edits, and a reviewer will flag it.
-  - This includes the skill and reference files the thread edited. A background skill reviewer can rewrite them between turns. Compare their mtimes with the thread's turn times, describe the shipped version, and record any edit not made in a turn as a finding (author `inferred`).
-- **Attribute only stored user text to the user.** Runtimes append mode blocks, skill bodies and tool preambles to user turns, and those are not in the stored user message. Check the session store before reading an instruction out of such text. If the thread acted on an interpretation that rests on injected text, log it as `inferred` and raise it with the user. Where the store also keeps the text the model actually saw (an `api_content`-style column), check that column before saying which turns carried an injection: one ledger wrote "from turn 2 on" when the model-visible column had it from turn 1.
-- **Verbatim source tables in Stratum A make its recall containment too.** Generated tables lift a strict scorer to 1.0 for those classes. Say so beside the number, score the typed-narrative classes on their own, and keep the reviewer's sampled-union figure as the outside estimate.
-- **Keep the ledger builder as a script** (counts, matrices and source tables computed; narrative typed) and say so; typed narrative figures need reviewer checking, computed ones do not. Copy the builder and the generators of the artefacts it describes into a folder you control next to the deliverable (not only a scratch `_build` dir): a shared output folder can be tidied by another session between turns, and a ledger that names a missing builder claims a rebuild it cannot do.
-- **A resume (second /portcon) appends; it does not rebuild.** When the thread has moved to new work, or the user names a different save root, write the new file as the old ledger's exact bytes plus an appended R-n section. Give it a title that covers both parts and leave the old file untouched at its path. Continue the SRC ids. Read the ledger first, check on disk that every file it names still exists (size, mtime, sha256), record anything missing as a gap with `cause not established` (a missing file is not evidence of who removed it), recompute the headline numbers from the source and compare them with the stated ones, then append a revision section that lists each superseded sentence with its reason. Prove append-only by hashing the first N bytes of the new file against the old file's hash, reading in binary: text-mode reads on Windows change line endings and make a heading comparison fail falsely. New inputs since the last pass (a second invocation, reviewer results, skill changes) are logged as turns or sources, and user turns are counted separately from system notifications.
-- **A source that vanished between the work and the port is enumerated, not estimated.** Diff the durable per-file record the thread produced (ledger xlsx, journal) against disk and list every row whose file is gone, by name, in the Unresolved-Source Register with `not_captured` / cause not established — a missing file is not evidence of who removed it, and a bare count difference reads as data loss the ledger failed to account for. Where the ledger-time recomputation disagrees with a number the thread itself reported, both stay visible and the earlier one is marked superseded; the disk number is authoritative, and the surviving per-file record is what makes the enumeration possible, so it is worth writing even when every count reconciles at the time. A delete on Windows leaves a recoverable record: each `$I<name>` file in the Recycle Bin is an 8-byte header, a uint64 size, a uint64 FILETIME (deletion time) and then the UTF-16LE original path, and the paired `$R<name>` payload still opens — so a deleted archive's member list can be read and diffed against the extracted tree, turning "N files vanished" into a named list. Folder deletions record size 0, so a removed tree is named but its contents stay `filename_not_visible`.
-- **Audit the sources while porting.** Overclaims in the thread's own artifacts (e.g. "runs" when only "imports" was verified) and stale reference files are findings: record them, correct the artifact with a small logged edit, and note the correction in the ledger (append-only).
-- **Write the ledger body as a plain-text template plus a substituter, not as a Python program full of string literals.** Put the whole ledger (headings, prose, and `{{GATE_PY}}` / `{{QA_JSON}}`-style placeholders) into a `.md` file written by the file tool, then run a short script that reads it, substitutes each placeholder with `read()` of the real file, computes the listings and hashes, and writes the output. Building the body by concatenating quoted literals breaks on exactly the material a ledger is made of: a Windows path plus an apostrophe inside a single-quoted literal (`trimesh's`) ends the string early, and the failure surfaces as `SyntaxError: invalid character '…'` dozens of lines away from the cause — one ledger took six repair passes before switching to the template shape. Same mechanism as the heredoc trap below: keep backslashes and apostrophes out of the generator source entirely.
-- **Census deliverables by content hash, not by the path the turns named.** A deliverable can be renamed between the last turn and the port; when a named path is missing, search the folder by byte size and sha256 before declaring it lost, record the old and new names, and say the filename now disagrees with the content (cause not established). Dispatch Reviewers A and B in one background batch and end the turn; results arrive as a new message, so leave a placeholder section for the review outcome and fill it on return.
-- **Apex spec absent:** state it in the Provenance Header as `not_accessible_to_this_model` and note the bundled copy ran unchecked.
-- **A denominator built only from surviving files can flatter the ledger.** When the thread deleted its own working evidence (logs, caches, scratch runs), the measured numbers exist only in the transcript and cannot enter an on-disk denominator; the figure then covers a handful of files and a 1.000 reads as coverage it does not have. Name that missing class of source inside the metric row itself (not only in the register), keep the figure as the narrow thing it is, and let the reviewer's independent denominator be the check — never widen the claim to "all numbers verified".
-- **Freeze the scorer next to the deliverable, and expect the number to move between runs.** A line-level noise rule (`.py:<line>`, log prefixes, PIDs) can classify one token differently in two runs of nearly the same script and shift the recall; ship the scorer beside the ledger, quote both figures, and name the token that flipped rather than presenting only the higher one. For the rotated-value decoy, bump the *last* numeric segment of a value so multi-dot version strings do not raise on `float()`.
-- **Do not build the recall denominator from the aggregates the ledger reports.** A scorer fed by the same walk that produced the ledger's numbers cannot fail, and it silently enrols only the tuples you got right. Enrol every recomputable tuple, including the ones you expect to miss, and quote both partitions. The method sentence must name the same set the script enrolled; a prose list wider than the script is a false sentence even if the fraction is right. A rotated-value decoy (all labels right, values off by one) must score far below 1.0 or the matcher is entity-blind.
-- **A live source moves between the decision and the ledger.** Re-fetch counts at ledger time and keep both numbers. Records after the decision clock are a labeled delta, not a silent edit of what the conversation decided.
-- **Embed-don't-reference does not license credentials.** Redact password, login, and any stem before a reviewer or a working extract leaves scratch. Do not write the stem into the ledger to prove it is gone — name the message id only.
-- **Apply reviewer findings with a scripted replacement list, each anchored with a count assertion, and keep the withdrawn sentences verbatim in an append-only revision log.** Write the template once, at the end of the script: a write after each anchor plus a crash leaves it half-edited, and the next render then ships the pre-revision sentences while the script's ok-prints say otherwise. After the render, grep the rendered file, not the template. Each withdrawn sentence may appear only inside the revision-log quotes, and each replacement must appear in the body. The revision heading must be the last `##` in the file; a `{{REVLOG}}` placeholder sitting before the last numbered section inserts the log into the middle.
-- **Verify the code you embed actually compiles.** Quoting a router without the tables it reads produced 19 undefined names and a false claim that the block "is the whole classification policy"; reviewers catch this instantly and it costs a revision.
-- **Embeds must not truncate or rewrite cells silently.** A prefix-based scorer (first 40/60 chars) counts a cell cut at N characters as fully recovered, so also compare total characters kept per column against the source and embed long cells in full. If the table delimiter forces a substitution (pipe to slash), count the affected cells and disclose it; never head a block "verbatim" when either applies.
-- **Prove a new strictness test on rows you know are present before quoting its score.** A row-anchored check that ignores padding cells or leading pipes reports a false low recall; withdraw a defective check in the revision log instead of citing it.
-- **Label source tables by their real index.** Count the report's tables (including the appendix that is excluded) before writing "tables 1 to N"; a mislabel propagates into the registry, the metric table and the headings.
-- **Assistant replies are recoverable, including compacted ones.** Final assistant messages live in the session store (open it read-only, filter by session id, exclude tool calls); embed them verbatim instead of logging them as unverifiable, and scan the block for credentials first. After a context compaction the original turns usually stay in the table, in stores that mark them as `active=0, compacted=1`. The active rows that follow are replayed copies with re-stamped timestamps, so take text and times from the originals and do not filter on `active=1` alone. Count user rows separately from system notifications stored with the user role (delegation results arrive that way). Before logging thinking during a silence as `not_captured`, read whatever reasoning column the store keeps on the write row: it holds the trail even when the content column is empty. A short user message whose model-visible text starts with an interruption marker cut a generation in progress; do not describe it only as a reaction to silence.
-- **When a build folder is found empty, read the evidence of cause before asserting any.** a write that reports whether it created the directory, plus directory creation times (st_ctime), shows whether the tree existed before your own write; a file created after the absence cannot be evidence of who removed it. Keep "cause not established" unless a timestamp before the loss supports a claim.
-- **After a resume, supersede stale sentences where a reader starts.** Turn counts, builder-exists claims, "read only to first rows" register rows and manifest dispositions left in the original sections contradict later revisions; list each in a closure table and give corrected manifest/register rows in the revision.
-- **"Export an MD to resume the conversation" is a handoff, not a full ledger.** Write a state-handoff MD (rules set, deliverables with paths, verified vs not, open items, first steps) to `<PORTCON_HANDOFF_ROOT or ./handoffs>/<ISO date>-<topic>.md`, copy it into the ledger root only if the user wants it there, and say which copy is canonical. Before writing, list the deliverable folders: a claim made mid-thread (for example "not filed yet") may be stale, and the handoff must correct it.
-- Hard boundaries: US English, no false completeness, and platform, safety, and developer instructions remain authoritative above the skill.
+The eval proves **presence and coverage, never truth**. It cannot tell whether the reasoning is right, and the record must not imply that it does.
 
-## Related work
+## Delivery
 
-Sibling skills that rebuild context (meeting preparation) or critique a document are separate concerns; PORTCON does one thing and runs its own two-reviewer standing review, defined in the spec rather than inherited from another skill.
+Six lines, no more:
+
+1. path and byte size — re-read from disk;
+2. span and turn count;
+3. sources: embedded / read-only / gap counts;
+4. the eval verdict with its two weakest rates;
+5. what the record deliberately does not contain;
+6. the one thing that would settle the largest gap.
+
+## Known limits
+
+- **One store schema.** `--turns` expects a JSON dump; producing that dump from a SQLite store is a two-line `select`, written per runtime, not shipped here:
+
+      select role, timestamp, content from messages where session_id = ? order by timestamp
+
+  Adapt the column names, not the logic. Dump `role`, `ts`, `content` into a list and pass the path.
+- **Numbers, not meaning.** C5 catches a dropped figure; it cannot catch a figure in the wrong sentence.
+- **Size.** A thread that opened twenty PDFs produces a large record by design. There is no tier system: the honest alternative to a huge file is a named gap, not a silent cut.
