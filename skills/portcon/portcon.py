@@ -102,12 +102,12 @@ def list_sessions(c, contains=None, limit=12):
 
 def dump(c, sid, out, dedupe=False):
     rows = c.execute(
-        "select id, role, timestamp, content, tool_name, api_content, active, compacted "
+        "select id, role, timestamp, content, tool_name, length(api_content), active, compacted "
         "from messages where session_id=? order by timestamp", (sid,)).fetchall()
     if not rows:
         raise SystemExit(f"session {sid} has no rows - wrong id, or you opened the stub store")
     recs, seen = [], set()
-    for mid, role, ts, content, tool, api, active, compacted in rows:
+    for mid, role, ts, content, tool, api_len, active, compacted in rows:
         key = (role, (content or "")[:120])
         if dedupe and role == "user" and key in seen:
             continue
@@ -116,7 +116,7 @@ def dump(c, sid, out, dedupe=False):
             "id": mid, "role": role,
             "ts": datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S") if ts else None,
             "content": content, "tool": tool,
-            "api_len": len(api or ""), "active": active, "compacted": compacted,
+            "api_len": api_len, "active": active, "compacted": compacted,
         })
     pathlib.Path(out).write_text(json.dumps(recs, indent=1, ensure_ascii=False), encoding="utf-8")
     users = sum(1 for r in recs if r["role"] == "user")
