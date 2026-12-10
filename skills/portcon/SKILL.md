@@ -1,7 +1,7 @@
 ---
 name: portcon
 description: "Use when /portcon, 'port this conversation', 'save this conversation', or exporting a thread into a durable Capability Ledger under v10 slim spec."
-version: 10.1.0
+version: 10.1.1
 metadata:
   tags: [conversation, export, ledger, capability, portcon, reconstruction]
 ---
@@ -49,7 +49,7 @@ Nothing is required. The user may pass:
 
 ## How it works
 
-**Load the canonical source first, always.** The spec lives at `spec.yaml` relative to the skill directory, and that bundled copy is canonical whenever no apex copy is present — which is the normal case on every machine where this repo is the home. If an owner-supplied apex copy is also reachable (legacy path: a `Capability Ledger Spec — Conversation Reconstruction v10 (slim).yaml` under an `AI_Architecture_OS\0.00 Apex Importance` folder), read it and let it win where the two diverge; when it is absent, say so once in the Provenance Header as `not_accessible_to_this_model` and proceed on the bundled copy, which is not a degraded state. The rule is explicit: read the full spec before building. Apply `rules` (R1–R21), `build_protocol`, `output_schema`, `mechanical_gates`, `review_prompts`, `uncertainty_labels`, `graceful_degradation`, `tiers`, and `naming_and_honesty` exactly as written. Do not invent a parallel rule list.
+**Load the canonical source first, always.** The spec lives at `spec.yaml` relative to the skill directory, and that bundled copy is canonical whenever no apex copy is present — which is the normal case on every machine where this repo is the home. If an owner-supplied apex copy is also reachable (legacy path: a `Capability Ledger Spec — Conversation Reconstruction v10 (slim).yaml` under an `AI_Architecture_OS\0.00 Apex Importance` folder), read it and let it win where the two diverge; when it is absent, say so once in the Provenance Header as `not_accessible_to_this_model` and proceed on the bundled copy, which is not a degraded state. The rule is explicit: read the full spec before building. Apply `core_thesis`, `ledger_model`, `rules` (R1–R21, 21 items), `build_protocol`, `output_schema`, `mechanical_gates` (M1–M7), `review_prompts`, `uncertainty_labels`, `graceful_degradation`, `tiers`, and `naming_and_honesty` exactly as written. Do not invent a parallel rule list.
 
 **Build protocol — execute in order**, following YAML `build_protocol.steps` exactly:
 
@@ -70,23 +70,25 @@ If the runtime cannot spawn isolated reviewers, run the two review prompts yours
 
 ## Output
 
-A downloadable Markdown ledger, emitted in this assembly order per YAML `output_schema.assembly_order`:
+A downloadable Markdown ledger, emitted in this assembly order per spec `output_schema.assembly_order`. **Fifteen items, but the numbered sections inside the document run 1–12** — the second column is the heading the document itself must carry. `portcon.py score` and every mechanical gate key on the literal heading `## 11. Evidence Stratum`, so write the heading, not the item position.
 
-1. `# {YYMMDD — specific capability title}`
-2. Provenance Header
-3. Framing
-4. Conversation Entity (CONV)
-5. Source Entity Registry (SRC-n)
-6. Recursive Reference Graph
-7. Conversation Five-Altitude Reconstruction (L0–L4)
-8. Source-Specific Blocks
-9. Cross-Source Synthesis
-10. Claim & Evidence Registers
-11. Fidelity & Depth Report
-12. Unresolved-Source Register
-13. Composability Result
-14. Evidence Stratum (audit)
-15. Final Capability & Next-State Summary
+| item | heading |
+|---|---|
+| 1 | `# {YYMMDD — specific capability title}` |
+| 2 | Provenance Header |
+| 3 | Framing |
+| 4 | `1.` Conversation Entity (CONV) |
+| 5 | `2.` Source Entity Registry (SRC-n) |
+| 6 | `3.` Recursive Reference Graph |
+| 7 | `4.` Conversation Five-Altitude Reconstruction (L0–L4) |
+| 8 | `5.` Source-Specific Blocks |
+| 9 | `6.` Cross-Source Synthesis |
+| 10 | `7.` Claim & Evidence Registers |
+| 11 | `8.` Fidelity & Depth Report |
+| 12 | `9.` Unresolved-Source Register |
+| 13 | `10.` Composability Result |
+| 14 | `11.` Evidence Stratum (audit) — the scorer splits here |
+| 15 | `12.` Final Capability & Next-State Summary |
 
 **Filename:** `YYMMDD — [specific capability title].md`. YYMMDD is the conversation **start** date — never the export, write, or today's date. An unknown date uses the `[date not captured]` token where the YAML requires it. A multi-day conversation uses the earliest date for the filename.
 
@@ -122,7 +124,7 @@ The YAML is never narrated back to the user. The instruction is to ship the ledg
 - **Enrol values the way the bundled scorer compares them: plain integers, and a label that is the row's own key.** `portcon.py score` strips digit-group commas from the scored text only, so a tuple carrying `5,631,982` never matches and a page of true facts reads as LOST; and an inventory label must be `<shelf> | <filename>`, because the bare filename is mentioned earlier in the prose and steals the matcher's first hit. Both are enrolment defects, not fidelity failures — fix the tuple, never the matcher.
 - **Prove the tool before trusting it.** `python portcon.py selftest` builds throwaway fixtures and asserts every behaviour — stub refusal, substring match, boundary cut, recall, miss classification, decoy, digit bounding. A scorer that cannot score a known ledger is a bug in the scorer, not a finding about the ledger.
 - **This Notes section is the trap register.** Everything below has already cost one port a rework cycle: the session-store decoy, the recall matcher, the gate scripts, the reviewer round. Extend it after every port — a trap not written here is paid for again.
-- **Locate the session store before reading a single turn; the obvious path is a decoy.** SQLite-backed runtimes commonly ship a 0-byte stub (often named `state.db`) while the live store sits somewhere else entirely. Opening the stub returns zero rows with no error, which reads as an empty conversation rather than a wrong path. Run `python portcon.py find --contains "<a phrase only this thread uses>"` rather than trusting `started_at` recency: background, delegated and sub-agent sessions start later than the thread being ported, so the newest row is usually not yours. One phrase can still match several threads, so confirm the hit by title and message count before dumping turns, and pass `--out` a native forward-slash path — a bash-expanded `$HOME` path can reach the script as `\c\Users\...`, write nothing, and the failure only shows on the next read. The script refuses a store under about a megabyte, matches the thread by message content, and dumps `role / ts / content / tool / api_len / active / compacted` to JSON with `--dedupe` collapsing the replayed user turns that follow a compaction. `--selftest` proves the discovery and the stub refusal on a throwaway database. Adapt its column map when the runtime's schema differs: the stub trap is the lesson, the schema is not.
+- **Locate the session store before reading a single turn; the obvious path is a decoy.** SQLite-backed runtimes commonly ship a 0-byte stub (often named `state.db`) while the live store sits somewhere else entirely. Opening the stub returns zero rows with no error, which reads as an empty conversation rather than a wrong path. Run `python portcon.py find --contains "<a phrase only this thread uses>"` (it takes `--db`, else `PORTCON_SESSION_DB`, else searches upward) rather than trusting `started_at` recency: background, delegated and sub-agent sessions start later than the thread being ported, so the newest row is usually not yours. One phrase can still match several threads, so confirm the hit by title and message count before dumping turns, and pass `--out` a native forward-slash path — a bash-expanded `$HOME` path can reach the script as `\c\Users\...`, write nothing, and the failure only shows on the next read. The script refuses a store under about a megabyte, matches the thread by message content, and dumps `role / ts / content / tool / api_len / active / compacted` to JSON with `--dedupe` collapsing the replayed user turns that follow a compaction. `--selftest` proves the discovery and the stub refusal on a throwaway database. Adapt its column map when the runtime's schema differs: the stub trap is the lesson, the schema is not.
 - **Two tuple shapes miss no matter how true the fact is, and both are enrolment defects.** A label that *contains* its own value (`43 memory entries` → `43`) can never match, because the scorer searches forward from the end of the label; key the tuple on the words in front of the number instead. And a table row whose label and value are separated by more than the scorer's 300-character window — a long path between them is enough — misses even though both are present, so put the number in the same cell as its key rather than in a later column. A third shape is a plain label steal: an ordinary parenthetical early in the file that happens to use the same words (`first user turn in the session store`) captures the first hit, and the row that matters never gets tested. When `python portcon.py debug` reports `label_absent` or `value_absent` on a label you can see on the page, fix the tuple's key or move the value beside it — never widen the matcher. It prints, per miss, the exact window the matcher examined (or `label_absent`), which separates the three repairs: value written before its label, the label living only in the evidence appendix, and an earlier mention stealing the first hit. Fix the sentence, never the matcher.
 - **A divergent sibling copy may exist** in another harness's skill directory (for example `~/.claude/skills/portcon/`) — a different lineage, not a copy: it may carry Markdown specs and a verbatim "Source Content Preservation Override" that embeds binary payloads as base64. Same trigger name, different rules. This repo's version, with the YAML spec, is the one to edit; never sync the two blindly, because that override and the embed-don't-reference law disagree about whether `extracted_essence` is ever acceptable for an accessible prose source.
 - **The YAML is the authority, not the SKILL.md.** This matters more here than in any sibling skill. The rules (R1–R21), gates (M1–M7), tiers, review prompts, uncertainty labels, and degradation behavior are all defined in the spec file, and the SKILL.md documents only its wiring. Anything in this reference that describes rule behavior is second-hand from the SKILL.md's summary — read the YAML for the actual constraints.
