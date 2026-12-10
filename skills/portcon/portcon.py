@@ -210,7 +210,8 @@ def cmd_score(a):
 
 
 def cmd_debug(a):
-    a_text = stratum_a(pathlib.Path(a.ledger).read_text(encoding="utf-8"))
+    # normalise exactly as score() does, or the window shown is not the window scored
+    a_text = norm(stratum_a(pathlib.Path(a.ledger).read_text(encoding="utf-8")))
     tuples = load_tuples(a.tuples)
     misses = 0
     for t in tuples:
