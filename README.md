@@ -1,22 +1,29 @@
 # Operating-Skills
 
-Personal operating skills. One folder per skill under `skills/`.
+Personal operating skills. One folder per skill under `skills/`. Each skill is self-contained, names no product or
+machine path, and ships its own eval.
 
 ## skills/portcon — two files
 
-    SKILL.md   the instruction: recover the turns, embed every source, name every gap
-    eval.py    the check: eight mechanical tests that are written to fail
+    SKILL.md   export one conversation: turns verbatim, every source embedded, gaps named
+    eval.py    eight mechanical checks, written to fail
 
-Exports one conversation into a single detailed Markdown record — every user turn verbatim, the
-work in order, the actual content of every source it touched, and a gaps table for what could not
-be read.
+    python eval.py <export.md> --turns <turns.json>     # grade a record
+    python eval.py --selftest                            # prove the checker
 
-    python eval.py <export.md> --turns <turns.json>     # score a record
-    python eval.py --selftest                            # prove the checker itself
+## skills/writer — two files
 
-`turns.json` is `[{"role","ts","content"}]`, dumped from whatever session store the runtime has.
-Standard library only, Python 3.9+. Install by copying `skills/portcon` into the skills directory
-the runtime reads.
+Three jobs, one voice: a message he sends, a document he signs, a knowledge artefact he keeps — plus the wiki layout
+that files it.
 
-Deliberately not here: a spec file, a scorer, tiers, reviewer sub-agents, gates. They measured the
-record instead of producing it.
+    SKILL.md   the seven laws, the hard bans, the depth contract, the wiki layout, the procedure
+    eval.py    twelve checks across four artefact classes
+
+    python eval.py <file.md> --kind message|document|note|wiki [--min-kb 20] [--wiki DIR]
+    python eval.py --selftest
+
+Merges what used to be three skills — `eichan` (depth and note architecture), `knowledge-wiki` (index, log, page
+shape) and `anirudh-writing-engine` (voice, register, bans) — into one contract, with the checks those skills described
+in prose now runnable.
+
+Standard library only, Python 3.9+. Install by copying a skill folder into the skills directory the runtime reads.
