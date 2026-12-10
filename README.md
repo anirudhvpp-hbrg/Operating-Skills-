@@ -5,25 +5,27 @@ machine path, and ships its own eval.
 
 ## skills/portcon — two files
 
-    SKILL.md   export one conversation: turns verbatim, every source embedded, gaps named
-    eval.py    eight mechanical checks, written to fail
+Export one conversation: turns verbatim, every source embedded, gaps named.
 
-    python eval.py <export.md> --turns <turns.json>     # grade a record
-    python eval.py --selftest                            # prove the checker
+    python eval.py <export.md> --turns <turns.json>     # eight checks
+    python eval.py --selftest
 
 ## skills/writer — two files
 
-Three jobs, one voice: a message he sends, a document he signs, a knowledge artefact he keeps — plus the wiki layout
-that files it.
-
-    SKILL.md   the seven laws, the hard bans, the depth contract, the wiki layout, the procedure
-    eval.py    twelve checks across four artefact classes
+Three jobs, one voice: a message he sends, a document he signs, a knowledge artefact he keeps, plus the wiki layout
+that files it. Merges eichan, knowledge-wiki and anirudh-writing-engine.
 
     python eval.py <file.md> --kind message|document|note|wiki [--min-kb 20] [--wiki DIR]
     python eval.py --selftest
 
-Merges what used to be three skills — `eichan` (depth and note architecture), `knowledge-wiki` (index, log, page
-shape) and `anirudh-writing-engine` (voice, register, bans) — into one contract, with the checks those skills described
-in prose now runnable.
+## skills/appdeveloper — two files
 
-Standard library only, Python 3.9+. Install by copying a skill folder into the skills directory the runtime reads.
+Seven stages, two sign-offs before any code, then a build proven on an installed artifact. Windows MSI and
+Android APK/AAB.
+
+    python eval.py <project-dir> [--kind msi|apk]        # nine checks over the stage tree
+    python eval.py --selftest
+
+Each eval is written to fail: `--selftest` builds conforming artefacts, proves they pass, then damages them and
+proves each damage is caught. Standard library only, Python 3.9+. Install by copying a skill folder into the skills
+directory the runtime reads.
