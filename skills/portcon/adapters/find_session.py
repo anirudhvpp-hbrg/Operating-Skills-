@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Find the portcon source session and dump it to JSON, without guessing the store path.
+"""Find a portcon source session in a SQLite session store and dump it to JSON.
 
 usage:
-    python find_session.py --list [--contains TEXT] [--db PATH]
-    python find_session.py --id SESSION_ID --out session.json [--db PATH]
+    python find_session.py --db PATH --list [--contains TEXT]
+    python find_session.py --db PATH --id SESSION_ID --out session.json [--dedupe]
     python find_session.py --selftest
 
-Why this exists: the harness keeps a 0-byte `state.db` under HERMES_HOME, and the live
-store is elsewhere. Reading the stub returns zero rows with no error, which reads as an
-empty conversation rather than a wrong path. This script probes both, refuses a 0-byte
-file, and finds the thread by a distinctive substring instead of trusting `started_at`
-recency (background and delegated sessions start later than the thread being ported).
+Discovery order when --db is omitted: $PORTCON_SESSION_DB, then `state.db`,
+`sessions.db` and `portcon.db` in the working directory and up to four parents.
+Any candidate under 1 MB is refused: SQLite-backed runtimes commonly ship a
+0-byte stub under a home directory while the live store sits elsewhere, and
+opening the stub returns zero rows with no error, which reads as an empty
+conversation rather than a wrong path.
 
-The dump keeps `active` and `compacted` so replayed user turns after a compaction can be
-deduplicated by their opening text, and `api_len` so injected skill bodies are visible
-as the long user turns they are.
+Expected schema (adapt the column map below for anything else):
+    sessions(id text, started_at real)
+    messages(id int, session_id text, role text, timestamp real, content text,
+             tool_name text, api_content text, active int, compacted int)
+
+The dump keeps `active` and `compacted` so replayed user turns after a
+compaction can be deduplicated by their opening text, and `api_len` so injected
+skill bodies are visible as the long user turns they are.
 """
 import argparse
 import datetime
@@ -25,28 +31,37 @@ import sqlite3
 import sys
 import tempfile
 
-CANDIDATES = [
-    r"C:\Users\aniru\Documents\MitraData\MitraHermesAgent\state.db",
-]
+NAMES = ("state.db", "sessions.db", "portcon.db")
+MIN_BYTES = 1_000_000
+
+
+def candidates(db=None):
+    if db:
+        return [db]
+    if os.environ.get("PORTCON_SESSION_DB"):
+        return [os.environ["PORTCON_SESSION_DB"]]
+    out, here = [], pathlib.Path.cwd()
+    for d in [here, *list(here.parents)[:4]]:
+        out += [str(d / n) for n in NAMES]
+    return out
 
 
 def resolve(db=None):
-    cands = [db] if db else list(CANDIDATES)
-    home = os.environ.get("HERMES_HOME")
-    if home:
-        cands.append(os.path.join(home, "state.db"))
-    for c in cands:
-        if not c:
-            continue
+    # An explicitly named store is the caller's assertion: accept it at any size
+    # except zero bytes, which is always a stub. Only *discovered* candidates must
+    # clear MIN_BYTES, because a small file found by search is usually a decoy.
+    explicit = bool(db or os.environ.get("PORTCON_SESSION_DB"))
+    for c in candidates(db):
         p = pathlib.Path(c)
         if not p.exists():
             continue
         size = p.stat().st_size
-        if size < 1_000_000:
-            print(f"SKIP {p} ({size} bytes) - too small to be the session store", file=sys.stderr)
+        if size == 0 or (not explicit and size < MIN_BYTES):
+            print(f"SKIP {p} ({size} bytes) - empty stub or too small to be the session store",
+                  file=sys.stderr)
             continue
         return p
-    raise SystemExit("no session store found; pass --db or set HERMES_HOME")
+    raise SystemExit("no session store found; pass --db or set PORTCON_SESSION_DB")
 
 
 def connect(p):
@@ -124,7 +139,7 @@ def selftest():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db")
+    ap.add_argument("--db", help="path to the session store (else $PORTCON_SESSION_DB, else search)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--contains")
     ap.add_argument("--id")

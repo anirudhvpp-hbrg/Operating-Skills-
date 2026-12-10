@@ -2,6 +2,7 @@
 """Claim-tuple recall for a capability ledger, with the traps already handled.
 
 usage: python score_recall.py <ledger.md> <tuples.json> [--no-decoy]
+       python score_recall.py --selftest
 
 tuples.json shape: {"tuples":[{"id":"T01","cls":"ver","label":"...","values":["..."]}, ...]}
 Prints Stratum-A recall, whole-file recall, per-class recall, the decoy score, and
@@ -57,7 +58,35 @@ def pct(h, n):
     return "%.3f" % (len(h) / n if n else 0.0)
 
 
+def selftest():
+    """A conforming ledger scores 1.000, the rotated-value decoy does not, and
+    the stratum boundary must match at a numbered heading."""
+    import tempfile, pathlib
+    d = pathlib.Path(tempfile.mkdtemp())
+    led = d / "l.md"
+    led.write_text("# T\n\n## 4. Reasoning\n"
+                   "The corpus held 43 rows across 7 sessions.\n\n"
+                   "## 11. Evidence Stratum\n"
+                   "rows 43\n", encoding="utf-8")
+    text = led.read_text(encoding="utf-8")
+    a = re.split(r"^#{1,6} 11\. Evidence Stratum", text, flags=re.M)
+    assert len(a) == 2, "stratum boundary must split the file in two"
+    tuples = [
+        {"id": "T01", "cls": "count", "label": "corpus held", "values": ["43"]},
+        {"id": "T02", "cls": "count", "label": "across", "values": ["7"]},
+        {"id": "T03", "cls": "absent", "label": "nowhere on the page", "values": ["5"]},
+    ]
+    hits, misses = score(a[0], tuples)
+    assert len(hits) == 2, (hits, misses)
+    assert [m[0] for m in misses] == ["T03"], misses
+    dh, _ = score(a[0], tuples, decoy=True)
+    assert len(dh) < len(hits), "the rotated-value decoy must score below the true run"
+    print("selftest: boundary split, recall, miss classification and decoy all PASS")
+
+
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--selftest":
+        return selftest()
     ledger, tpath = sys.argv[1], sys.argv[2]
     do_decoy = "--no-decoy" not in sys.argv
     text = open(ledger, encoding="utf-8").read()
