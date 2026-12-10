@@ -101,17 +101,21 @@ Page shape: `# Title`, `> Source: <where this came from>`, the substance, `## Ke
 |---|---|---|---|
 | V1 | verdict first: no banned opener, first sentence ≤ 45 words | all | exact |
 | V2 | banned words and phrases | all | zero |
-| V3 | no `§`, exclamation mark, or emoji | all | zero |
-| V4 | US spelling sweep (British forms) | all | zero |
+| V3 | no `§`, exclamation mark, or emoji | all — prose only | zero |
+| V4 | US spelling sweep (British forms) | all — prose only | zero |
 | V5 | forward termination: last sentence names an owner and a timing | message, document | exact |
 | V6 | no unfinished placeholders (`TBD:`, `[insert`, `TODO:`) | all | zero |
-| V7 | no hedged numbers (`about/roughly/around/approximately` + digit) | all | zero |
+| V7 | no hedged figure without a basis in its own sentence | all | zero |
 | V8 | headers are claims, not labels (Introduction/Overview/Background/… banned) | document, note, wiki | zero |
 | V9 | numbered spine present | document | 2–4 declared points |
 | D1 | note depth floors (terms, claims, unknowns, conditionals, failure modes, prose) | note, wiki | all present |
 | D2 | no bare pointers ("see attached", "refer to the document") | note, wiki | zero |
 | D3 | size floor at the declared scope | note | `--min-kb`, default 20 |
 | W1 | `index.md` entry and `log.md` row exist | wiki | exact |
+
+**The voice checks read prose, not payload.** Fenced blocks, inline code, `"quoted text"` and *italic quotation* are excluded from V2–V4 and V7: a shell log, a client's wording or a filename is not your voice, and a check that fires on them is noise.
+
+**A hedge is wrong only when nothing in its sentence supports it.** "about 129 characters per paragraph" is an average; "around 1,432 words" asserts a figure nobody derived. V7 passes a hedge whose sentence carries `per`, `average`, `≈`, `=`, a range, a multiplication, or a second figure — and fails a bare one.
 
 The eval proves **surface and floor, never judgement**. It cannot tell whether the argument is right, and the delivery line must not imply it can. A draft failing two checks is a rewrite, not a patch.
 

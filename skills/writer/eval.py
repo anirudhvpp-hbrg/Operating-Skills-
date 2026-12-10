@@ -48,10 +48,29 @@ SPINE = re.compile(r"(?m)^\s{0,3}\d+\.\s+\S")
 H2 = re.compile(r"(?m)^##\s+(.+)$")
 
 
+def strip_fences(text):
+    """Fenced blocks carry other people's text — a shell log, a Jenkins console. A ban
+    that fires on embedded source is noise, not a finding."""
+    out, i = [], 0
+    for line in text.splitlines(keepends=True):
+        m = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if i == 0 and m:
+            fence, i = m.group(1), 1
+            continue
+        if i == 1:
+            m2 = re.match(r"^\s*(`{3,}|~{3,})\s*$", line)
+            if m2 and len(m2.group(1)) >= len(fence) and m2.group(1)[0] == fence[0]:
+                i = 0
+            continue
+        out.append(line)
+    return "".join(out)
+
+
 def strip_quotes(text):
     """Words inside quotation marks are someone else's, not the author's voice: a client
     phrase may be quoted without failing the bans."""
-    return re.sub(r'"[^"\n]{1,400}"|\u201c[^\u201d\n]{1,400}\u201d', "", text)
+    text = re.sub(r'"[^"\n]{1,400}"|\u201c[^\u201d\n]{1,400}\u201d', "", text)
+    return re.sub(r"\*[^*\n]{1,200}\*", "", text)   # italic quotations keep their punctuation
 
 
 def first_sentence(text):
@@ -121,17 +140,17 @@ def check(text, kind, min_kb=20, wiki=None):
         f"first sentence {words} words" + (f", banned opener {bad_open}" if bad_open else ""))
 
     # V2 banned vocabulary
-    mine = strip_quotes(text)
+    mine = strip_quotes(re.sub(r"`[^`\n]+`", "", strip_fences(text)))   # inline code is payload
     hits = [p.strip("\\b") for p in BANNED if re.search(p, mine, re.I)]
     add("V2", not hits, f"banned tokens: {hits}" if hits else "none")
 
     # V3 punctuation
     punct = []
-    if "§" in text:
+    if "§" in mine:
         punct.append("section sign")
-    if "!" in text:
+    if "!" in mine:
         punct.append("exclamation")
-    if re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", text):
+    if re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", mine):
         punct.append("emoji")
     add("V3", not punct, f"found: {punct}" if punct else "clean")
 
@@ -149,9 +168,19 @@ def check(text, kind, min_kb=20, wiki=None):
     ph = [p for p in PLACEHOLDER if p in text]
     add("V6", not ph, f"unfinished: {ph}" if ph else "none")
 
-    # V7 hedged numbers
-    hedged = HEDGED_NUMBER.findall(mine)
-    add("V7", not hedged, f"{len(hedged)} hedged figure(s)" if hedged else "none")
+    # V7 hedged numbers — a hedge is wrong only when the sentence gives no basis for it.
+    # "about 129 characters per paragraph" is an average and is correct writing; "around
+    # 1,432 words" with nothing beside it asserts a figure nobody derived.
+    BASED = re.compile(r"(?i)(\bper\b|\baverage\b|\u2248|=|\bderived\b|\b\d+\s*(?:-|\u2013|to)\s*\d+|"
+                       r"\b\d[\d,.]*\s*(?:×|x)\s*\d)")
+    bad = []
+    for sent in re.split(r"(?<=[.!?])\s+", mine):
+        for m in HEDGED_NUMBER.finditer(sent):
+            figures = re.findall(r"\d[\d,.]*", sent)
+            if not BASED.search(sent) and len(figures) < 2:
+                bad.append(sent.strip()[:80])
+                break
+    add("V7", not bad, f"{len(bad)} unbased hedge(s): {bad[:2]}" if bad else "none")
 
     # V8 headers are claims
     if kind in ("document", "note", "wiki"):
@@ -320,6 +349,7 @@ def selftest():
         ("no forward step", "message", GOOD_MESSAGE.replace(" by Thursday", ""), "V5"),
         ("british spelling", "document", GOOD_DOCUMENT.replace("program is selling", "programme is selling"), "V4"),
         ("hedged number", "document", GOOD_DOCUMENT.replace("caps a live session at 32 seats", "caps a live session at about 32 seats"), "V7"),
+        ("hedged average ok", "note", GOOD_NOTE.replace("or 20 hours of review", "or about 20 hours of review, an average of 40 minutes per capstone"), None),
         ("label header", "note", GOOD_NOTE.replace("## Mechanism", "## Overview"), "V8"),
         ("bare pointer", "note", GOOD_NOTE.replace("Each step below fails", "See the attached for detail. Each step below fails"), "D2"),
         ("thin note", "note", "# A note\n\n## Defined terms\n\n| a | b |\n|---|---|\n| x | y |\n\nNothing else.\n", "D1"),
