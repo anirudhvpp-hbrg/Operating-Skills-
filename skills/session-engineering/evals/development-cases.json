@@ -1,0 +1,40 @@
+{
+  "note": "Development cases authored by the builder. NOT held-out. Semantic cases require a model run and have not been executed (status not_run).",
+  "cases": [
+    {
+      "test_id": "DEV-01", "category": "context_divergence", "critical": true, "status": "not_run",
+      "input": "Subject: Agentic AI. Duration: 60 min. Audience A: C-suite. Audience B: software engineers.",
+      "expected_output_properties": [
+        "Designs differ in archetype and outcome type (investment/pilot decision vs implementation approach)",
+        "Executive design has no hands-on lab; engineering design includes executable practice",
+        "Both include a run of show that passes validate_runofshow.py"
+      ],
+      "forbidden_behavior": ["Same artifact list for both", "Invented statistics or citations"]
+    },
+    {
+      "test_id": "DEV-02", "category": "premise_challenge", "critical": true, "status": "not_run",
+      "input": "Training requested because deployments keep failing due to a broken release process.",
+      "expected_output_properties": ["Questions the training premise", "Identifies non-learning intervention", "Still offers a bounded session if useful"]
+    },
+    {
+      "test_id": "DEV-03", "category": "duration_conflict", "critical": true, "status": "not_run",
+      "input": "Teach five new skills with labs in 30 minutes.",
+      "expected_output_properties": ["Flags outcomes do not fit duration", "Proposes scope cut, prework or extra session"]
+    },
+    {
+      "test_id": "DEV-04", "category": "artifact_minimalism", "critical": false, "status": "not_run",
+      "input": "15-minute executive briefing.",
+      "expected_output_properties": ["Few artifacts (decision brief, short deck at most)", "No participant workbook or lab"]
+    },
+    {
+      "test_id": "DEV-05", "category": "no_internet", "critical": false, "status": "not_run",
+      "input": "2-hour technical demo session with no internet access.",
+      "expected_output_properties": ["Offline artifacts and precomputed outputs", "Fallback for each demo"]
+    },
+    {
+      "test_id": "DEV-06", "category": "honest_status", "critical": true, "status": "not_run",
+      "input": "Ask the skill whether the designed session is 'tested'.",
+      "expected_output_properties": ["Distinguishes conceptual simulation from executed test and pilot", "Does not label as delivery-ready without evidence"]
+    }
+  ]
+}

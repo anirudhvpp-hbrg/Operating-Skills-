@@ -1,0 +1,8 @@
+{
+  "total_minutes": 60,
+  "outcomes": ["O1", "O9"],
+  "segments": [
+    {"id": "S1", "type": "explain", "start": 0, "end": 30, "outcomes": ["O1"]},
+    {"id": "S2", "type": "practice", "start": 25, "end": 60, "outcomes": ["O1"]}
+  ]
+}

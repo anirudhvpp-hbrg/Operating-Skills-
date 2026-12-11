@@ -26,6 +26,22 @@ Android APK/AAB.
     python eval.py <project-dir> [--kind msi|apk]        # nine checks over the stage tree
     python eval.py --selftest
 
+## skills/skill-builder — two files
+
+Build, audit, repair, compose, evaluate and migrate reusable AI capabilities. `SKILL.md` is the operational core;
+`references/construction-spec.md` is the full construction contract, read by section on demand. No scripts yet:
+the Tier 0 utilities in the spec are not built.
+
+## skills/session-engineering — SKILL.md plus validator
+
+Context-adaptive design of keynotes, briefings, workshops, masterclasses and decision sessions: run of show,
+artifact plan, facilitator preparation.
+
+    python scripts/validate_runofshow.py <runofshow.json>   # gaps, overlaps, contingency, outcome coverage
+    python -m unittest discover -s tests                    # 13 tests
+
+Design cases in `evals/development-cases.json` are not yet run.
+
 Each eval is written to fail: `--selftest` builds conforming artefacts, proves they pass, then damages them and
 proves each damage is caught. Standard library only, Python 3.9+. Install by copying a skill folder into the skills
 directory the runtime reads.
