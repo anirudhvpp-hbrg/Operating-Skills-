@@ -3,6 +3,15 @@
 Personal operating skills. One folder per skill under `skills/`. Each skill is self-contained, names no product or
 machine path, and ships its own eval.
 
+Check the whole repository:
+
+```bash
+python3 -m unittest discover -s tests
+python3 skills/skill-builder/scripts/validate_skill.py skills/*/
+```
+
+The second command checks structure only: front matter, referenced files and whether Python files compile.
+
 ## skills/portcon — two files
 
 Export one conversation: turns verbatim, every source embedded, gaps named.

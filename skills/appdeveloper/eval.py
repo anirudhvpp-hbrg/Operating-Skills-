@@ -22,10 +22,48 @@ import pathlib
 import re
 import sys
 import tempfile
+import zipfile
 
 SRC_EXT = {".py", ".rs", ".kt", ".java", ".ts", ".tsx", ".js", ".jsx", ".cs", ".dart", ".go"}
 SECRETS = (r"C:\\Users\\", "sk-", "ghp_", "AKIA", "-----BEGIN")
 LABELS = ("SIM", "SRC", "ART", "REAL")
+
+
+# Only a named disk figure is a budget. RAM, cache and artifact sizes in the same file are not.
+_VALUE = r"(-?\d+(?:\.\d+)?)\s*(MB|GB)\b"
+BUDGET_RES = (
+    re.compile(r"(?i)(?<!RAM )\b(?:disk|installed[- ]size|install[- ]size|installed|footprint)\s+budget\b"
+               r"[\s:=|*]*(?:(?:is|of|under|≤|<=)\s*)?" + _VALUE),
+    re.compile(r"(?i)(?:≤|<=)\s*" + _VALUE + r"\s+installed\b"),
+)
+MSI_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+PACKAGE_MEMBER = {".apk": "AndroidManifest.xml", ".aab": "base/manifest/AndroidManifest.xml"}
+
+
+def disk_budgets(text):
+    """Every distinct declared disk budget, in MB (1 GB = 1000 MB)."""
+    return sorted({float(m.group(1)) * (1000 if m.group(2).upper() == "GB" else 1)
+                   for rx in BUDGET_RES for m in rx.finditer(text)})
+
+
+def is_package(path):
+    """Container check only: it rules out renamed or empty files, not a broken build."""
+    try:
+        if path.suffix.lower() == ".msi":
+            with path.open("rb") as f:
+                return f.read(len(MSI_MAGIC)) == MSI_MAGIC
+        with zipfile.ZipFile(path) as z:
+            return PACKAGE_MEMBER[path.suffix.lower()] in z.namelist()
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+
+
+def zip_bytes(member, size=100):
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(member, b"0" * size)
+    return buf.getvalue()
 
 
 def find(root, *patterns):
@@ -66,7 +104,8 @@ def check(root, kind):
               or "android" in str(p.parent).lower()] or find(root, "build.gradle", "build.gradle.kts")
     evid = (find(root, "EVIDENCE.md", "*evidence*.md") or [None])[0]
     logo = find(root, "*logo*.png", "*logo*.svg", "BRAND.md")
-    arte = find(root, "*.msi") if kind == "msi" else find(root, "*.apk", "*.aab")
+    wanted = {".msi"} if kind == "msi" else {".apk", ".aab"}
+    arte = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in wanted]
 
     # A1
     have = {"brief": brief, "screens": spec, "wireframe": wire, "src": src_files[:1],
@@ -103,16 +142,17 @@ def check(root, kind):
         ok = bool(re.search(r"versionCode\s*[\s=]?\s*\d+", inst_text))
         add("A5", ok, "versionCode present" if ok else "no versionCode")
 
-    # A6 — declared budget and artefact size
-    declared = [int(m) for m in re.findall(r"(?i)(\d{2,5})\s*MB", read(evid) if evid else "")]
-    art_bytes = max((p.stat().st_size for p in arte), default=0)
-    if not declared:
-        add("A6", False, "no declared disk budget in EVIDENCE.md")
+    # A6 — one declared disk budget; every artifact is a real package and fits it
+    declared = disk_budgets(read(evid) if evid else "")
+    fake = [p.name for p in arte if not is_package(p)]
+    used = max((p.stat().st_size for p in arte), default=0) / 1e6
+    if len(declared) != 1 or declared[0] <= 0:
+        why = "none" if not declared else f"ambiguous or not positive: {declared} MB"
+        add("A6", False, f"EVIDENCE.md needs one 'Disk budget N MB' line; found {why}")
+    elif not arte or fake:
+        add("A6", False, "no artifact" if not arte else f"not a {kind} package: {fake}")
     else:
-        limit = min(declared)
-        used = art_bytes / 1e6
-        add("A6", art_bytes > 0 and used <= limit,
-            f"artefact {used:.1f} MB against declared {limit} MB")
+        add("A6", used <= declared[0], f"largest artifact {used:.1f} MB against declared {declared[0]:g} MB")
 
     # A7 — no user paths or secrets in source
     hits = []
@@ -175,11 +215,11 @@ def make_project(root, kind="msi"):
     if kind == "msi":
         (root / "installer" / "app.wxs").write_text(
             '<Wix><Package Version="1.0.0"/><MajorUpgrade/></Wix>', encoding="utf-8")
-        (root / "dist" / "app-1.0.0.msi").write_bytes(b"0" * 2_000_000)
+        (root / "dist" / "app-1.0.0.msi").write_bytes(MSI_MAGIC + b"0" * 2_000_000)
     else:
         (root / "installer" / "build.gradle").write_text(
             'android { defaultConfig { versionName "1.0.0"\n versionCode 1 } }', encoding="utf-8")
-        (root / "dist" / "app-1.0.0.apk").write_bytes(b"0" * 2_000_000)
+        (root / "dist" / "app-1.0.0.apk").write_bytes(zip_bytes("AndroidManifest.xml", 2_000_000))
     (root / "EVIDENCE.md").write_text(
         "# Evidence\n\nDisk budget 60 MB, RAM budget 200 MB.\nMeasured: SIM 0, SRC 12, ART 1, REAL 0.\n",
         encoding="utf-8")
@@ -219,7 +259,7 @@ def selftest():
             lambda d: (d / "installer" / "app.wxs").write_text('<Wix><Package Version="1.0.0"/></Wix>', encoding="utf-8"),
             "A5")
     damaged("blown footprint",
-            lambda d: (d / "dist" / "app-1.0.0.msi").write_bytes(b"0" * 90_000_000),
+            lambda d: (d / "dist" / "app-1.0.0.msi").write_bytes(MSI_MAGIC + b"0" * 90_000_000),
             "A6")
     damaged("secret in source",
             lambda d: (d / "src" / "app.py").write_text("KEY = 'sk-abc123'\n", encoding="utf-8"),

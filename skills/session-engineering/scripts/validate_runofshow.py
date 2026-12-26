@@ -14,12 +14,30 @@ Input schema:
     ...
   ]
 }
-Segment types: any string; "contingency" and "break" are special.
-Rules checked: required fields, numeric sanity, ordering, no overlap, no gap,
-coverage of 0..total_minutes, minimum contingency, every outcome covered.
+Segment types: any non-blank string; "contingency" counts toward the minimum.
+Rules checked: required fields, finite numbers, segments listed in start order,
+no overlap, no gap, coverage of 0..total_minutes, minimum contingency, unique
+outcome IDs, every outcome covered and every reference declared (when
+"outcomes" is given).
 """
 import json
+import math
 import sys
+
+EPS = 1e-9  # minutes; absorbs float rounding such as 0.1 + 0.2
+
+
+def _number(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
+
+
+def _text(v):
+    return isinstance(v, str) and bool(v.strip())
 
 
 def validate(doc):
@@ -28,38 +46,56 @@ def validate(doc):
         return ["root must be an object"]
     total = doc.get("total_minutes")
     segs = doc.get("segments")
-    outcomes = doc.get("outcomes", [])
-    if not isinstance(total, (int, float)) or isinstance(total, bool) or total <= 0:
-        errors.append("total_minutes must be a positive number")
-        return errors
+    if not _number(total) or total <= 0:
+        return ["total_minutes must be a positive finite number"]
     if not isinstance(segs, list) or not segs:
-        errors.append("segments must be a non-empty list")
-        return errors
+        return ["segments must be a non-empty list"]
     pct = doc.get("min_contingency_pct", 5)
-    if not isinstance(pct, (int, float)) or isinstance(pct, bool) or not 0 <= pct <= 100:
+    if not _number(pct) or not 0 <= pct <= 100:
         errors.append("min_contingency_pct must be between 0 and 100")
         pct = 5
 
-    ids, clean = set(), []
+    declared = "outcomes" in doc
+    outcomes = doc.get("outcomes", [])
+    if not isinstance(outcomes, list) or not all(_text(o) for o in outcomes):
+        errors.append("outcomes must be a list of non-blank strings")
+        outcomes, declared = [], False
+    elif len(set(outcomes)) != len(outcomes):
+        errors.append("outcomes holds a duplicate id")
+
+    ids, clean, covered = set(), [], set()
+    previous_start = None
     for i, s in enumerate(segs):
         label = f"segment[{i}]"
         if not isinstance(s, dict):
             errors.append(f"{label} must be an object")
             continue
         sid = s.get("id")
-        label = f"segment {sid!r}" if sid else label
-        if not sid or not isinstance(sid, str):
+        if not _text(sid):
             errors.append(f"{label}: missing id")
-        elif sid in ids:
-            errors.append(f"{label}: duplicate id")
         else:
+            label = f"segment {sid!r}"
+            if sid in ids:
+                errors.append(f"{label}: duplicate id")
             ids.add(sid)
+        if not _text(s.get("type")):
+            errors.append(f"{label}: type must be a non-blank string")
+        refs = s.get("outcomes", [])
+        if not isinstance(refs, list) or not all(_text(r) for r in refs):
+            errors.append(f"{label}: outcomes must be a list of non-blank strings")
+        else:
+            covered.update(refs)
+            unknown = [r for r in refs if declared and r not in outcomes]
+            if unknown:
+                errors.append(f"{label}: unknown outcome {unknown}")
         st, en = s.get("start"), s.get("end")
-        ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (st, en))
-        if not ok:
-            errors.append(f"{label}: start/end must be numbers")
+        if not (_number(st) and _number(en)):
+            errors.append(f"{label}: start/end must be finite numbers")
             continue
-        if st < 0 or en > total:
+        if previous_start is not None and st < previous_start - EPS:
+            errors.append(f"{label}: listed after a segment that starts later")
+        previous_start = st
+        if st < 0 or en > total + EPS:
             errors.append(f"{label}: outside 0..{total}")
         if en <= st:
             errors.append(f"{label}: end must be greater than start")
@@ -69,25 +105,20 @@ def validate(doc):
     clean.sort(key=lambda t: (t[0], t[1]))
     cursor = 0
     for st, en, s in clean:
-        if st < cursor:
+        if st < cursor - EPS:
             errors.append(f"overlap: {s.get('id')!r} starts at {st} before {cursor}")
-        elif st > cursor:
+        elif st > cursor + EPS:
             errors.append(f"gap: {cursor}..{st} unscheduled before {s.get('id')!r}")
         cursor = max(cursor, en)
-    if clean and cursor < total:
+    if clean and cursor < total - EPS:
         errors.append(f"gap: {cursor}..{total} unscheduled at end")
 
     cont = sum(en - st for st, en, s in clean if s.get("type") == "contingency")
-    if total > 0 and cont < total * pct / 100.0 - 1e-9:
+    if cont < total * pct / 100.0 - EPS:
         errors.append(
             f"contingency {cont} min below required {total * pct / 100.0:.1f} min ({pct}%)"
         )
 
-    covered = set()
-    for _, _, s in clean:
-        o = s.get("outcomes", [])
-        if isinstance(o, list):
-            covered.update(x for x in o if isinstance(x, str))
     for o in outcomes:
         if o not in covered:
             errors.append(f"outcome {o!r} not covered by any segment")
@@ -101,7 +132,7 @@ def main(argv):
     try:
         with open(argv[1], encoding="utf-8") as f:
             doc = json.load(f)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         print(f"cannot read input: {e}")
         return 2
     errs = validate(doc)
