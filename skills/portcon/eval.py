@@ -138,29 +138,38 @@ def check(text, turns):
             "7 headings in order" + ("" if TITLE_RE.search(text) else " but no '# YYMMDD — ' title"),
             is_fatal=True)
 
-    # C3 / C4
     nt = norm(text)
+    if turns is None:  # no --turns: say so; an absent input must not read as a pass
+        for cid in ("C3", "C4", "C5", "C6"):
+            rows.append((cid, "SKIP", "needs --turns", None))
+    turns_given, turns = turns is not None, turns or []
+
+    # C3 / C4
     users = [t for t in turns if t.get("role") == "user" and norm(t.get("content"))]
     miss_u = [norm(t["content"])[:60] for t in users if norm(t["content"]) not in nt]
-    add("C3", not miss_u, f"{len(users) - len(miss_u)}/{len(users)} user turns verbatim",
+    if turns_given:
+        add("C3", not miss_u, f"{len(users) - len(miss_u)}/{len(users)} user turns verbatim",
         1 - len(miss_u) / len(users) if users else 1.0, is_fatal=True)
 
     asst = [t for t in turns if t.get("role") == "assistant" and norm(t.get("content"))]
     miss_a = [norm(t["content"])[:60] for t in asst if norm(t["content"])[:200] not in nt]
     rate_a = 1 - len(miss_a) / len(asst) if asst else 1.0
-    add("C4", rate_a >= 0.90, f"{len(asst) - len(miss_a)}/{len(asst)} assistant turns represented", rate_a)
+    if turns_given:
+        add("C4", rate_a >= 0.90, f"{len(asst) - len(miss_a)}/{len(asst)} assistant turns represented", rate_a)
 
     # C5
     nums = ints_from(turns)
     miss_n = [v for v in nums if not re.search(r"(?<!\d)" + re.escape(v) + r"(?!\d)", nt)]
     rate_n = 1 - len(miss_n) / len(nums) if nums else 1.0
-    add("C5", rate_n >= 0.95, f"{len(nums) - len(miss_n)}/{len(nums)} figures survive; missing {miss_n[:8]}", rate_n)
+    if turns_given:
+        add("C5", rate_n >= 0.95, f"{len(nums) - len(miss_n)}/{len(nums)} figures survive; missing {miss_n[:8]}", rate_n)
 
     # C6 — a named source counts only if it is in the sources section or the gaps table
     src_text = section(text, "## 3. Sources", "## 4. Gaps") + section(text, "## 4. Gaps", "## 5. Numbers")
     srcs = sources_from(turns)
     miss_s = [s for s in srcs if s not in src_text]
-    add("C6", not miss_s, f"{len(srcs) - len(miss_s)}/{len(srcs)} named sources embedded or gapped; missing {miss_s[:5]}",
+    if turns_given:
+        add("C6", not miss_s, f"{len(srcs) - len(miss_s)}/{len(srcs)} named sources embedded or gapped; missing {miss_s[:5]}",
         is_fatal=True)
 
     # C7 — fenced blocks are source payloads, not prose: a skill that documents the word
@@ -187,6 +196,31 @@ def check(text, turns):
         is_fatal=True)
 
     return rows, fatal
+
+
+ROLES = ("user", "assistant", "system", "tool")
+
+
+def load_turns(path):
+    """Read and validate turns.json once. Raises ValueError with a message for the user."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"cannot read {path}: {e}") from None
+    except (json.JSONDecodeError, RecursionError) as e:
+        raise ValueError(f"{path} is not valid JSON: {e}") from None
+    if isinstance(data, dict):
+        data = data.get("turns")
+    if not isinstance(data, list) or not data:
+        raise ValueError(f'{path}: expected a non-empty list of turns, or {{"turns": [...]}}')
+    for i, t in enumerate(data):
+        if not isinstance(t, dict):
+            raise ValueError(f"{path}: turn {i} is not an object")
+        if t.get("role") not in ROLES:
+            raise ValueError(f"{path}: turn {i} has role {t.get('role')!r}; expected one of {ROLES}")
+        if not isinstance(t.get("content"), str):
+            raise ValueError(f"{path}: turn {i} content must be a string")
+    return data
 
 
 def report(rows, fatal):
@@ -302,10 +336,13 @@ def main(argv=None):
         print(f"C1 FAIL  no file at {p}")
         print("\nVERDICT: FAIL — fatal: C1")
         return 1
-    turns = json.loads(pathlib.Path(a.turns).read_text(encoding="utf-8"))["turns"] \
-        if a.turns and pathlib.Path(a.turns).read_text(encoding="utf-8").lstrip().startswith("{") \
-        else (json.loads(pathlib.Path(a.turns).read_text(encoding="utf-8")) if a.turns else [])
-    rows, fatal = check(p.read_text(encoding="utf-8"), turns)
+    try:
+        turns = load_turns(pathlib.Path(a.turns)) if a.turns else None
+        text = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        print(f"input error: {e}", file=sys.stderr)
+        return 2
+    rows, fatal = check(text, turns)
     return report(rows, fatal)
 
 

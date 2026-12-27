@@ -92,7 +92,7 @@ Stage 6 follows the ponytail ladder: skip it, stdlib, native platform, installed
 | A3 | no code before the sign-off artefacts | if source exists, spec and wireframe exist |
 | A4 | one version, one owner | the same version in brief, manifest and installer |
 | A5 | upgrade is possible | WiX `MajorUpgrade` / Android `versionCode` |
-| A6 | the footprint is declared and the artefact fits it | declared disk limit, artefact ≤ it |
+| A6 | one `Disk budget N MB` (or GB) line, and every artefact is a real package that fits it | one declared disk figure; MSI/APK/AAB container; artefact ≤ it |
 | A7 | no user paths or secrets in source | zero `C:\\Users\\`, `sk-`, `ghp_` |
 | A8 | evidence exists and the self-check does | a `doctor`/`--smoke` entry point, at least one labelled result |
 | A9 | the brand asset is carried, not hotlinked | a logo file in the tree, referenced from source or wireframe |

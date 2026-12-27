@@ -224,7 +224,7 @@ def check(text, kind, min_kb=20, wiki=None):
         name = pathlib.Path(wiki).name  # unused; page name comes from the caller
         page = None
         for p in root.rglob("*.md"):
-            if p.name not in ("index.md", "log.md") and text.strip()[:200] == p.read_text(encoding="utf-8").strip()[:200]:
+            if p.name not in ("index.md", "log.md") and text.strip()[:200] == p.read_text(encoding="utf-8", errors="replace").strip()[:200]:
                 page = p
                 break
         in_idx = bool(idx.exists() and page and page.name in idx.read_text(encoding="utf-8"))
@@ -388,10 +388,15 @@ def main(argv=None):
         ap.print_help()
         return 2
     p = pathlib.Path(a.file)
-    if not p.exists():
-        print(f"no file at {p}")
-        return 1
-    rows, fatal = check(p.read_text(encoding="utf-8"), a.kind, a.min_kb, a.wiki)
+    try:
+        text = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"input error: cannot read {p}: {e}", file=sys.stderr)
+        return 2
+    if not text.strip():
+        print(f"input error: {p} is empty", file=sys.stderr)
+        return 2
+    rows, fatal = check(text, a.kind, a.min_kb, a.wiki)
     return report(rows, fatal)
 
 
